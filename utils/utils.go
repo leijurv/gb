@@ -358,26 +358,22 @@ func findGitIgnoredFiles(dir string, gitIgnored map[string]struct{}) {
 	if _, err := os.Stat(filepath.Join(dir, ".git")); err != nil {
 		return // not a git repo at all
 	}
-	cmd := exec.Command("git", "status", "--ignored", "--porcelain")
+	cmd := exec.Command("git", "ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--directory") // -z because otherwise git quotes and escapes unusual filenames
 	cmd.Dir = dir
 	cmd.Stderr = os.Stderr
 	bytes, err := cmd.Output()
 	if err != nil {
 		if exitErr, ok := err.(*exec.ExitError); ok && exitErr.ExitCode() == 128 {
-			log.Println("Found a directory with .git but git status returned 128 (fatal error):", dir)
+			log.Println("Found a directory with .git but git ls-files returned 128 (fatal error):", dir)
 			// continue normal execution, this probably just isn't a real git repo somehow
 			return
 		} else {
 			panic(err)
 		}
 	}
-	split := strings.Split(string(bytes), "\n")
-	for _, line := range split {
-		path, isIgnored := strings.CutPrefix(line, "!! ")
-		if isIgnored {
-			path, _ = strings.CutSuffix(path, "/")
-			path = filepath.Join(dir, path)
-			gitIgnored[path] = struct{}{}
+	for _, path := range strings.Split(string(bytes), "\x00") {
+		if path != "" { // output ends with a NUL, so the last one is empty
+			gitIgnored[filepath.Join(dir, path)] = struct{}{} // Join also strips the trailing slash from directories
 		}
 	}
 }
